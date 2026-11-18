@@ -1,7 +1,7 @@
 # XPU RL roadmap: GRPO on Intel XPU vs upstream CUDA
 
 The gaps between upstream torchtitan RL (async GRPO: Monarch, TorchStore, vLLM, FSDP2) on CUDA and on Intel XPU, and
-their status. Build, run and validate: [xpu_torch215.md](xpu_torch215.md). Updated 2026-11-10.
+their status. Build, run and validate: [xpu_torch215.md](xpu_torch215.md). Updated 2026-11-18.
 
 | Phase | Goal |
 |---|---|
@@ -52,10 +52,10 @@ torchtitan PRs are in review; larger models run with workarounds; one-sided tran
 | 1&#8209;T1 | GRPO, full + LoRA, flex attention, HF weights, FSDP2 (one node, one copy per node, one copy across nodes) | works, 200 steps | done 10-16 | -- |
 | 1&#8209;T25 | Aurora launcher: PALS, CXI / oneCCL env, thread caps, node-local compile cache | works | done 10-14 | -- (site script) |
 | 1&#8209;T27 | oneCCL 2022 settings (`CCL_OP_SYNC`, `CCL_WORKER_AFFINITY` unset) | works | workaround 10-06 | oneCCL #223 |
-| 1&#8209;T28 | Device visibility of spawned processes (`ZE_AFFINITY_MASK`) | works | review 10-15 | #5402 (draft, needs rebase) |
-| 1&#8209;T4 | Multi-host driver on a Monarch job (Slurm or PBS) | works | review 10-15 | #5403 (draft; rework on upstream launchers #5572) |
-| 1&#8209;T6 | oneCCL #222 / #225 workarounds, on for XPU | works | workaround 10-15 | #5404 (draft) |
-| 1&#8209;T7 | Allocator safe for transfers (no `expandable_segments` on XPU) | works | review 10-15 | #5402 (draft) |
+| 1&#8209;T28 | Device visibility of spawned processes (`ZE_AFFINITY_MASK`, from a device table) | works | review 11-18 | #5402 (ready) |
+| 1&#8209;T4 | `PBSLauncher` in upstream's scheduler launchers (#5572) | works: GRPO 1n 5/5 via `PBSLauncher` | review 11-18 | #5403 (ready) |
+| 1&#8209;T6 | oneCCL #222 / #225 workarounds, on for XPU | not in the RL code | workaround 10-15 | #5404 closed 11-18 |
+| 1&#8209;T7 | Allocator safe for transfers (no `expandable_segments` on XPU) | launch setting: `PYTORCH_ALLOC_CONF` + `PYTORCH_CUDA_ALLOC_CONF` | workaround 11-18 | -- (launcher) |
 | 1&#8209;T11 | FSDP2, one copy over 96 tiles | works on torch 2.15 | workaround 10-29 | -- |
 | 1&#8209;T14 | Scale: 1-16 nodes, 1-12 tiles per node | works, except 1-TS4 and 2-T2 | done 10-16 | -- |
 | 1&#8209;T15 | Save checkpoint | off (load only) | todo | -- |
@@ -63,7 +63,7 @@ torchtitan PRs are in review; larger models run with workarounds; one-sided tran
 | 1&#8209;T17 | Keep up with upstream main | rebased 10-28; main moved since | workaround | before #5402-#5404 land |
 | 1&#8209;T18 | `torch.accelerator` for device / stream / memory (#5450) | not on our base | todo | adopt on rebase |
 | 1&#8209;T19 | Weights staged in pinned CPU memory (#4945, #5107) | not on our base | todo | adopt on rebase |
-| 1&#8209;V1 | vLLM in the RL loop: eager, XPU attention, `XPUWorker` (upstream: CUDA graphs, CUDA-only worker) | works, 96 generators | review 10-15 | #5402 (draft) |
+| 1&#8209;V1 | vLLM in the RL loop: eager (recipe `cuda_graph.mode="NONE"`), vLLM's own XPU worker and attention off CUDA | works, 96 generators; main 1n 5/5 | review 11-18 | #5402 (ready) |
 
 ## Phase 2 -- bigger models, more parallelism, advanced trainer and vLLM features
 
