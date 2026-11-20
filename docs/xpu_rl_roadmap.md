@@ -94,7 +94,7 @@ Phase-1 defaults: trainer FSDP2, one copy per node; generators one TP-1 engine p
 
 One plan for all platforms (hardware: [Platform support](#platform-support)). Weights (decided 11-10): TorchStore's
 TorchDistributed transport (#232) over PyTorch's `torch.distributed._transport`, NIXL as the engine, our
-torch-libfabric as the reference. Rollouts: upstream uses Monarch RDMA; 3-T1 (`_transport`) until 3-M1. Upstream
+torch-libfabric as the reference. Rollouts (decided 11-20): over `_transport` too (3-T1), one fabric stack; Monarch RDMA (3-M1) becomes a separate Monarch RFC. Upstream
 order: 3A-S4 -> 3-S2 -> 3-TS1 -> 3-TS6; 3-M1 starts as a Monarch RFC.
 
 ### 3.0 Shared by all platforms
