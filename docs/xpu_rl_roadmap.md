@@ -53,7 +53,7 @@ torchtitan PRs are in review; larger models run with workarounds; one-sided tran
 | 1&#8209;T25 | Aurora launcher: PALS, CXI / oneCCL env, thread caps, node-local compile cache | works | done 10-14 | -- (site script) |
 | 1&#8209;T27 | oneCCL 2022 settings (`CCL_OP_SYNC`, `CCL_WORKER_AFFINITY` unset) | works | workaround 10-06 | oneCCL #223 |
 | 1&#8209;T28 | Device visibility of spawned processes (`ZE_AFFINITY_MASK`, from a device table) | works | review 11-18 | #5402 (ready) |
-| 1&#8209;T4 | `PBSLauncher` in upstream's scheduler launchers (#5572) | works: GRPO 1n 5/5 via `PBSLauncher` | review 11-18 | #5403 (ready) |
+| 1&#8209;T4 | `PBSLauncher` in upstream's scheduler launchers (#5572) | merged | done 11-21 | #5403 (merged) |
 | 1&#8209;T6 | oneCCL #222 / #225 workarounds, on for XPU | not in the RL code | workaround 10-15 | #5404 closed 11-18 |
 | 1&#8209;T7 | Allocator safe for transfers (no `expandable_segments` on XPU) | launch setting: `PYTORCH_ALLOC_CONF` + `PYTORCH_CUDA_ALLOC_CONF` | workaround 11-18 | -- (launcher) |
 | 1&#8209;T11 | FSDP2, one copy over 96 tiles | works on torch 2.15 | workaround 10-29 | -- |
@@ -102,7 +102,7 @@ order: 3A-S4 -> 3-S2 -> 3-TS1 -> 3-TS6; 3-M1 starts as a Monarch RFC.
 | # | Repo | Item | XPU now | Status | Upstream |
 |---|---|---|---|---|---|
 | 3&#8209;S1 | PyTorch | One `_transport` endpoint per process | works with #202534 | workaround 11-06 | #202534 (open) |
-| 3&#8209;S2 | PyTorch | NIXL adapter accepts accelerator tensors | approved 11-13 (d4l3k) | review 11-13 | #204313 |
+| 3&#8209;S2 | PyTorch | NIXL adapter accepts accelerator tensors | merged | done 11-22 | #204313 (merged) |
 | 3&#8209;S3 | PyTorch | Stream-ordered transport ops for XPU, same as CUDA (needs an XPU stream host-callback primitive, e.g. SYCL `host_task`) | research local (`nixl-transport-xpu-stream`) | todo | XPU stream API, then `_transport` |
 | 3&#8209;M1 | Monarch | Monarch RDMA (`RDMABuffer`) on XPU, in three PRs (3-M1a/b/c); then upstream rollouts and TorchStore's MonarchRDMA run unchanged | proof of concept works: GRPO 10/10 at 2n x 4 to 16n x 12 with upstream's rollout RDMA path (wait median 1.5-2.3 ms), parity normal | review 11-13 | Monarch RFC (local POC) |
 | 3&#8209;M1a | Monarch | Build RDMA without CUDA / ROCm: `rdmaxcel-sys` (ibverbs + CUDA) behind a default-on `ibverbs` feature (upstream TODO, `setup.py`) | builds on XPU with the TCP backend; its tests 19/20 (the 1 is an upstream test bug) | review 11-11 | Monarch PR (local) |
