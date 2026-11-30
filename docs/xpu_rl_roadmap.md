@@ -16,7 +16,7 @@ IDs are `<phase>-<repo><n>` (S stack, M Monarch, TS TorchStore, T torchtitan, V 
 `workaround`, `review` (done, PR open or local), `FAILS`, `todo`; dates 2026.
 
 **State:** Qwen3-0.6B GRPO runs on Aurora up to 16 nodes x 12 tiles; Monarch's XPU support is upstream; TorchStore and
-torchtitan PRs are in review; larger models run with workarounds; one-sided transfer works on Aurora (3A).
+torchtitan's XPU and PBS PRs are merged (#5402, #5403); larger models run with workarounds; one-sided transfer works on Aurora (3A).
 
 ## Phase 0 -- each component on XPU
 
@@ -44,6 +44,8 @@ torchtitan PRs are in review; larger models run with workarounds; one-sided tran
 |---|---|---|---|---|
 | 1&#8209;M1 | Rollouts through controller, router, actors (96 generators) | works | done | -- |
 | 1&#8209;M2 | Monarch messages on the fast network (`HYPERACTOR_TCP_INTERFACE`; upstream binds the hostname, ~1 Gb) | 6.6x on 38 MiB | review 11-09 | Monarch PR (local) |
+| 1&#8209;M3 | `PBSJob(workdir=...)`: the job's working directory | works | review 11-20 | Monarch #5414 (open) |
+| 1&#8209;M4 | Proc spawn fails on a long `TMPDIR` (socket path); torchtitan README sets `TMPDIR=/tmp` | fixed upstream | done 11-25 | Monarch #5415 / #5416; drop the README note on the next Monarch pin |
 | 1&#8209;TS1 | Default client (storage volumes) | works | done | -- |
 | 1&#8209;TS2 | Routing client; each rank reads one replica on XCCL | works | review | PR draft |
 | 1&#8209;TS3 | Fetch each replicated region once | works | review 11-03 | #201 (open) |
@@ -52,7 +54,7 @@ torchtitan PRs are in review; larger models run with workarounds; one-sided tran
 | 1&#8209;T1 | GRPO, full + LoRA, flex attention, HF weights, FSDP2 (one node, one copy per node, one copy across nodes) | works, 200 steps | done 10-16 | -- |
 | 1&#8209;T25 | Aurora launcher: PALS, CXI / oneCCL env, thread caps, node-local compile cache | works | done 10-14 | -- (site script) |
 | 1&#8209;T27 | oneCCL 2022 settings (`CCL_OP_SYNC`, `CCL_WORKER_AFFINITY` unset) | works | workaround 10-06 | oneCCL #223 |
-| 1&#8209;T28 | Device visibility of spawned processes (`ZE_AFFINITY_MASK`, from a device table) | works | review 11-18 | #5402 (ready) |
+| 1&#8209;T28 | Device visibility of spawned processes (`ZE_AFFINITY_MASK`, from a device table) | works | done 11-22 | #5402 (merged) |
 | 1&#8209;T4 | `PBSLauncher` in upstream's scheduler launchers (#5572) | merged | done 11-21 | #5403 (merged) |
 | 1&#8209;T6 | oneCCL #222 / #225 workarounds, on for XPU | not in the RL code | workaround 10-15 | #5404 closed 11-18 |
 | 1&#8209;T7 | Allocator safe for transfers (no `expandable_segments` on XPU) | launch setting: `PYTORCH_ALLOC_CONF` + `PYTORCH_CUDA_ALLOC_CONF` | workaround 11-18 | -- (launcher) |
@@ -60,10 +62,11 @@ torchtitan PRs are in review; larger models run with workarounds; one-sided tran
 | 1&#8209;T14 | Scale: 1-16 nodes, 1-12 tiles per node | works, except 1-TS4 and 2-T2 | done 10-16 | -- |
 | 1&#8209;T15 | Save checkpoint | off (load only) | todo | -- |
 | 1&#8209;T16 | Prompt data state in checkpoints (#5114) | not on our base | todo | adopt on rebase |
-| 1&#8209;T17 | Keep up with upstream main | rebased 10-28; main moved since | workaround | before #5402-#5404 land |
+| 1&#8209;T17 | Keep up with upstream main | rebased 10-28; main moved since | workaround | rebase onto main now that #5402 / #5403 landed |
 | 1&#8209;T18 | `torch.accelerator` for device / stream / memory (#5450) | not on our base | todo | adopt on rebase |
 | 1&#8209;T19 | Weights staged in pinned CPU memory (#4945, #5107) | not on our base | todo | adopt on rebase |
-| 1&#8209;V1 | vLLM in the RL loop: eager (recipe `cuda_graph.mode="NONE"`), vLLM's own XPU worker and attention off CUDA | works, 96 generators; main 1n 5/5 | review 11-18 | #5402 (ready) |
+| 1&#8209;V1 | vLLM in the RL loop: eager (recipe `cuda_graph.mode="NONE"`), vLLM's own XPU worker and attention off CUDA | works, 96 generators; main 1n 5/5 | done 11-22 | #5402 (merged) |
+| 1&#8209;V2 | vLLM accepts `FLEX_ATTENTION` as an explicit XPU backend (torchtitan asks for it) | local patch | review 11-30 | vLLM #69044 (needs `ready` label) |
 
 ## Phase 2 -- bigger models, more parallelism, advanced trainer and vLLM features
 
@@ -108,9 +111,9 @@ order: 3A-S4 -> 3-S2 -> 3-TS1 -> 3-TS6; 3-M1 starts as a Monarch RFC.
 | 3&#8209;M1a | Monarch | Build RDMA without CUDA / ROCm: `rdmaxcel-sys` (ibverbs + CUDA) behind a default-on `ibverbs` feature (upstream TODO, `setup.py`) | builds on XPU with the TCP backend; its tests 19/20 (the 1 is an upstream test bug) | review 11-11 | Monarch PR (local) |
 | 3&#8209;M1b | Monarch | XPU memory in `local_memory.rs` (Level Zero pointer query, device <-> host copy); `RDMABuffer` works over the TCP backend | XPU tile -> tile over TCP pass (Rust); Python `RDMABuffer` on XPU tensors works over libfabric (2 actors, 64 MiB, 17.5 GB/s on 1 node) | review 11-13 | Monarch PR (local) |
 | 3&#8209;M1c | Monarch | libfabric `RdmaBackend` (`fi_mr_reg` with `FI_HMEM_ZE`, `fi_read` / `fi_write`, completion thread); ported from torch-libfabric; CI on libfabric's `tcp` provider | works over `cxi`, 2 nodes, data checked: reads 23.1 GB/s host, 20.9 XPU (raw `fi_read` 21.2); writes 20.2 host, 9.0 XPU | review 11-13 | Monarch PR (local) |
-| 3&#8209;TS1 | TorchStore | Stream sync before DMA on any accelerator | pushed 11-10 (T1) | review 11-10 | TorchStore PR (to open) |
+| 3&#8209;TS1 | TorchStore | Stream sync before DMA on any accelerator | current with main; tests 24 passed | review 11-10 | #304 (open) |
 | 3&#8209;TS2 | TorchStore | Choose NIXL's libfabric plugin | a named backend (`nixl_lf` entry point) via the existing backend setting | workaround 11-10 | -- (no TorchStore change) |
-| 3&#8209;TS3 | TorchStore | One NIXL agent per process | works with #272 | workaround 11-06 | #272 (open) |
+| 3&#8209;TS3 | TorchStore | One NIXL agent per process | works with #272 | workaround 11-06 | #272 (closed, not merged) |
 | 3&#8209;TS4 | TorchStore | Its own NIXL and TorchComms transports | TorchComms is CUDA + InfiniBand | todo | -- |
 | 3&#8209;TS5 | TorchStore | Direct RDMA, MonarchRDMA transport | need 3-M1 | todo | -- |
 | 3&#8209;TS6 | TorchStore | Registration cache for the TorchDistributed transport (every request registers every tensor) | not started | todo | TorchStore PR (#232 follow-up) |
