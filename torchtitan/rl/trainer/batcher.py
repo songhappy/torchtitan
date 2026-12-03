@@ -276,7 +276,7 @@ class Batcher(Configurable):
             1024 (default): tensors >= 1 KiB stay in the batcher; token counts (8 B) and empty
             tensors go in the message.
         1 KiB because registering a buffer costs far more than sending a few bytes."""
-        rdma_backend: Literal["mooncake", "nixl"] = "nixl"
+        rdma_backend: Literal["mooncake", "nixl", "nixl_libfabric"] = "nixl"
         """The `torch.distributed._transport` backend for `rdma_min_tensor_bytes`. NIXL (UCX) falls back to
         TCP without RDMA devices; Mooncake needs RDMA devices or `MC_FORCE_TCP=1`."""
         build_mrope_positions: bool = False

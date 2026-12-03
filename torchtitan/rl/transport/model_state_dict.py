@@ -326,7 +326,7 @@ class ModelStateDictTransport(Configurable):
 
     @dataclass(kw_only=True, slots=True)
     class Config(Configurable.Config):
-        backend: Literal["mooncake", "nixl"] = "nixl"
+        backend: Literal["mooncake", "nixl", "nixl_libfabric"] = "nixl"
         """The ``torch.distributed._transport`` backend."""
 
         min_read_bytes_per_s: float = 100e6

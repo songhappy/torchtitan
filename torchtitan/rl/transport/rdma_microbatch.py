@@ -136,10 +136,7 @@ def _owner(backend: str) -> tuple[Any, bytes, _OwnerPool]:
 def _reader_transport(backend: str) -> Any:
     with _transports_lock:
         if backend not in _readers:
-            # A reader progresses its reads by polling them in wait_all; an idle NIXL progress
-            # thread would spin a core per trainer rank.
-            kwargs = {"enable_prog_thread": False} if backend == "nixl" else {}
-            _readers[backend] = new_transport(backend, **kwargs)
+            _readers[backend] = new_transport(backend)
         return _readers[backend]
 
 
@@ -197,7 +194,7 @@ class TransportRDMAMicrobatch:
     microbatch_index: int
     """Its position in that rank's column."""
 
-    backend: Literal["mooncake", "nixl"]
+    backend: Literal["mooncake", "nixl", "nixl_libfabric"]
     """The `torch.distributed._transport` backend."""
 
     url: bytes
@@ -223,7 +220,7 @@ class TransportRDMAMicrobatch:
         )
 
     @staticmethod
-    def start_owner(backend: Literal["mooncake", "nixl"]) -> None:
+    def start_owner(backend: Literal["mooncake", "nixl", "nixl_libfabric"]) -> None:
         """Create this process's owner transport, so a missing backend fails at startup, not at the first
         `register()`."""
         with _transports_lock:
@@ -234,7 +231,7 @@ class TransportRDMAMicrobatch:
         cls,
         microbatch: TrainingMicrobatch,
         *,
-        backend: Literal["mooncake", "nixl"],
+        backend: Literal["mooncake", "nixl", "nixl_libfabric"],
         min_bytes: int,
         batch_index: int,
         dp_rank: int,
