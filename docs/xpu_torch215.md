@@ -129,8 +129,8 @@ python -m torchtitan.rl.actors.monarch.launcher.submit --module torchtitan_recip
 
 | Recipe | Layout | Expect |
 |---|---|---|
-| `rl_grpo_qwen3_0_6b_flex_pbs_rdma_1n` | 1 node: trainer FSDP 6 + 6 generators | 10/10 steps; `tokens_per_second_full_step` ~2500 (mean of steps 2-10) |
-| `rl_grpo_qwen3_0_6b_flex_pbs_rdma_8n` | 4 trainer nodes (HSDP 4 x 12) + 4 generator nodes (48 generators) | 10/10 steps; ~2000 |
+| `rl_grpo_qwen3_0_6b_flex_pbs_rdma_1n` | 1 node: trainer FSDP 6 + 6 generators | 10/10 steps; `tokens_per_second_full_step` ~2200 (median of steps 3-10) |
+| `rl_grpo_qwen3_0_6b_flex_pbs_rdma_8n` | 4 trainer nodes (HSDP 4 x 12) + 4 generator nodes (48 generators) | 10/10 steps; ~1800-2100 |
 
 Logs: `outputs/rl/pbs/<job>.OU`. Per-step throughput swings 500-6000 (generation-bound). Delete the job once step 10
 is logged (teardown can hang; `generator is closed` after step 10 is teardown, not a failure).
