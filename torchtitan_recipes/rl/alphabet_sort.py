@@ -302,6 +302,73 @@ def rl_grpo_qwen3_0_6b_flex_slurm() -> "MonarchControllerWithLauncher.Config":
     )
 
 
+def _rl_grpo_qwen3_0_6b_flex_pbs_rdma(
+    *, trainer_nodes: int, generator_nodes: int, queue: str, walltime: str
+) -> "MonarchControllerWithLauncher.Config":
+    """``rl_grpo_qwen3_0_6b_flex`` on PBS with ``PBSLauncher`` (Aurora: 12 XPUs per
+    node, HPE Slingshot), weights and rollouts over NIXL's LIBFABRIC plugin
+    (backend ``nixl_libfabric``), 10 steps. The PBS project is ``$PBS_ACCOUNT``;
+    ``$TORCHTITAN_PYTHON_EXE``, if set, is the python every node runs.
+    One node: trainer FSDP=6 + 6 generators; more nodes: full nodes each.
+    """
+    import os
+
+    from torchtitan.rl.actors.monarch.launcher.base import MonarchControllerWithLauncher
+    from torchtitan.rl.actors.monarch.launcher.pbs import PBSLauncher
+    from torchtitan.rl.transport.model_state_dict import ModelStateDictTransport
+
+    gpus_per_node = 12
+    config = rl_grpo_qwen3_0_6b_flex()
+    if generator_nodes == 0:  # share one node
+        trainer_ranks, num_generators = gpus_per_node // 2, gpus_per_node // 2
+    else:
+        trainer_ranks = trainer_nodes * gpus_per_node
+        num_generators = generator_nodes * gpus_per_node
+    trainer_parallelism = config.trainer.parallelism
+    trainer_parallelism.tensor_parallel_degree = 1
+    trainer_parallelism.data_parallel_replicate_degree = trainer_nodes
+    trainer_parallelism.data_parallel_shard_degree = trainer_ranks // trainer_nodes
+    config.generator.parallelism.tensor_parallel_degree = 1
+    config.num_generators = num_generators
+    config.generator.engine.cuda_graph.mode = "NONE"  # vLLM runs eager on XPU
+    config.model_state_dict_transport = ModelStateDictTransport.Config(
+        backend="nixl_libfabric"
+    )
+    config.async_loop.batcher.rdma_min_tensor_bytes = 1024
+    config.async_loop.batcher.rdma_backend = "nixl_libfabric"
+    config.async_loop.num_training_steps = 10
+    config.async_loop.validation.steps = 0
+    config.trainer.checkpointer.load_only = True
+    launcher = PBSLauncher.Config(gpus_per_node=gpus_per_node)
+    launcher.pbs_args += [
+        f"-A {os.environ['PBS_ACCOUNT']}",
+        f"-q {queue}",
+        f"-l walltime={walltime}",
+        "-l place=scatter",
+        "-l filesystems=flare:home",
+    ]
+    launcher.mpiexec_args = ["--cpu-bind=none"]
+    # PBS does not keep the submit LD_LIBRARY_PATH: a wrapper that restores it, then runs python.
+    launcher.python_exe = os.environ.get("TORCHTITAN_PYTHON_EXE")
+    return MonarchControllerWithLauncher.Config.from_controller_config(
+        config, launcher=launcher
+    )
+
+
+def rl_grpo_qwen3_0_6b_flex_pbs_rdma_1n() -> "MonarchControllerWithLauncher.Config":
+    """One node: trainer FSDP=6 + 6 generators."""
+    return _rl_grpo_qwen3_0_6b_flex_pbs_rdma(
+        trainer_nodes=1, generator_nodes=0, queue="debug", walltime="00:30:00"
+    )
+
+
+def rl_grpo_qwen3_0_6b_flex_pbs_rdma_8n() -> "MonarchControllerWithLauncher.Config":
+    """Eight nodes: trainer HSDP 4 x 12 on 4 nodes + 48 generators on 4 nodes."""
+    return _rl_grpo_qwen3_0_6b_flex_pbs_rdma(
+        trainer_nodes=4, generator_nodes=4, queue="debug-scaling", walltime="00:45:00"
+    )
+
+
 def rl_grpo_qwen3_0_6b_varlen_mxfp8() -> Controller.Config:
     """Qwen3-0.6B GRPO with FSDP-managed MXFP8 inference weights."""
     config = rl_grpo_qwen3_0_6b_varlen()
