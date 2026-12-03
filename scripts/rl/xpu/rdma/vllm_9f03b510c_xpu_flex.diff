@@ -1,0 +1,35 @@
+diff --git a/vllm/platforms/xpu.py b/vllm/platforms/xpu.py
+index 8cb29fbdbd..4de4e7dfef 100644
+--- a/vllm/platforms/xpu.py
++++ b/vllm/platforms/xpu.py
+@@ -190,6 +190,9 @@ class XPUPlatform(Platform):
+         elif selected_backend == AttentionBackendEnum.FLASH_ATTN:
+             logger.info_once("Using Flash Attention backend.")
+             return AttentionBackendEnum.FLASH_ATTN.get_path()
++        elif selected_backend == AttentionBackendEnum.FLEX_ATTENTION:
++            logger.info_once("Using FlexAttention backend.")
++            return AttentionBackendEnum.FLEX_ATTENTION.get_path()
+         elif selected_backend:
+             raise ValueError(
+                 f"Invalid attention backend for {cls.device_name}, "
+diff --git a/vllm/v1/attention/backends/flex_attention.py b/vllm/v1/attention/backends/flex_attention.py
+index 70eded1d09..1a21e17479 100644
+--- a/vllm/v1/attention/backends/flex_attention.py
++++ b/vllm/v1/attention/backends/flex_attention.py
+@@ -52,10 +52,14 @@ from vllm.v1.kv_cache_interface import (
+ logger = init_logger(__name__)
+
+ torch._dynamo.config.recompile_limit = 16
++# torch >= 2.15 keeps dynamo config overrides per thread (ContextVar), so the global
++# limit above does not reach the engine thread; give each region its own limit.
+ create_block_mask_compiled = torch.compile(
+-    create_block_mask, fullgraph=True, mode="reduce-overhead"
++    create_block_mask, fullgraph=True, mode="reduce-overhead", recompile_limit=16
++)
++flex_attention_compiled = torch.compile(
++    flex_attention, fullgraph=True, recompile_limit=16
+ )
+-flex_attention_compiled = torch.compile(flex_attention, fullgraph=True)
+
+
+ def _offsets_to_doc_ids_tensor(

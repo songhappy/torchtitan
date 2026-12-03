@@ -1,0 +1,11 @@
+#!/bin/bash
+#PBS -l select=1
+#PBS -l walltime=00:10:00
+#PBS -l filesystems=flare:home
+#PBS -N rdma_simple
+#PBS -j oe
+# 1 node: two NIXL agents in one process; one reads the other's 64 MiB buffer over cxi, every byte checked.
+#   cd scripts/rl/xpu/rdma && qsub -A <project> -q debug rdma_simple.pbs      -> PASS ... GB/s in rdma_simple.o<job>
+source "${RDMA_DIR:-$PBS_O_WORKDIR}/env.sh"
+rdma_activate
+python "$RDMA_DIR/rdma_simple.py" 64 2>&1 | grep -E "PASS|FAIL|Error"
