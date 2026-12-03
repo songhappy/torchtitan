@@ -10,8 +10,8 @@ expected result of each. Aurora-specific code: `scripts/rl/xpu/run_grpo.sh` (PBS
 
 Upstream torchtitan main + [#6163](https://github.com/pytorch/torchtitan/pull/6163), no TorchStore: the trainer's
 weights (`ModelStateDictTransport`) and the batcher's rollouts (`TransportRDMAMicrobatch`) move by one-sided NIXL
-reads over Slingshot (`cxi`, NIXL's LIBFABRIC plugin). Validated 2026-12-02 against this branch's TorchStore stack,
-Qwen3-0.6B, 10 steps each (8 nodes with Intel's NIXL; upstream NIXL, the default here: 1 node 10/10):
+reads over Slingshot (`cxi`, NIXL's LIBFABRIC plugin). Validated against this branch's TorchStore stack, Qwen3-0.6B,
+10 steps each:
 
 | | This branch (TorchStore, XCCL) | Upstream main + RDMA |
 |---|---|---|
@@ -20,46 +20,128 @@ Qwen3-0.6B, 10 steps each (8 nodes with Intel's NIXL; upstream NIXL, the default
 | 8 nodes, weight fetch per generator (1.50 GB) | 2.27 s (0.69 GB/s); trainer waits 68% of the step | **0.24 s (~6 GB/s)**; trainer never waits |
 | Rollout&nbsp;read&nbsp;per&nbsp;microbatch | in Monarch messages | **1.7-2.0 ms** (first step ~190 ms: connect) |
 
-Everything is in `scripts/rl/xpu/rdma/` and runs from this checkout. Env A = this guide's `monarch_t215`.
-
-| Step | Run (from `scripts/rl/xpu/rdma`) | Expect |
-|---|---|---|
-| 1&nbsp;setup | `bash setup.sh` on a UAN: clones the repos below, env B `monarch_t215_main` (clone of env A + main's deps, vLLM B, Monarch B), NIXL + backend `nixl_lf` + the `_transport` overlay (~1 h) | ends with the env's versions and `NIXL built ...` |
-| 2&nbsp;one&nbsp;node | `qsub -A <project> -q debug rdma_simple.pbs` | `PASS: read 64 MiB in ~1.2 ms = ~55 GB/s` |
-| 3&nbsp;two&nbsp;nodes | `qsub -A <project> -q debug rdma_check.pbs` | `2 passed` (torchtitan's rollout RDMA tests), then `PASS` node 0 -> node 1, CPU 1 / 64 MiB: ~6 / ~54 GB/s. With `qsub -v RDMA_NIXL_VARIANT=intel`: also XPU ~0.8 / ~20 GB/s |
-| 4&nbsp;GRPO&nbsp;1&nbsp;node | `RDMA_ACCOUNT=<project> bash submit.sh rl_grpo_rdma_1n` (`--dry-run` prints the layout) | 10 steps, ~2200 tokens/s |
-| 5&nbsp;GRPO&nbsp;8&nbsp;nodes | `RDMA_ACCOUNT=<project> bash submit.sh rl_grpo_rdma_8n` | 10 steps, ~1800 tokens/s |
-
-GRPO logs: `$RDMA_ROOT/tt_up6163/outputs/rl/pbs/<job>.OU`. Delete the job once step 10 is logged (teardown can hang).
-Paths and env names are defaults at the top of `env.sh` (`RDMA_ROOT=~/git`, `RDMA_CACHE=~/.cache/xpu_rdma`).
-
-| Repo&nbsp;(`setup.sh clone`) | Source | Commit |
-|---|---|---|
-| torchtitan&nbsp;(`tt_up6163`) | pytorch/torchtitan main + `pull/6163/head` | `5b5553f47` + `86dfb4ff7` (#6163's newer heads hardcode NIXL's UCX plugin: no `cxi`) |
-| vLLM&nbsp;(`vllm-ttmain`) | vllm-project/vllm, torchtitan main's pin | `9f03b510c` + `vllm_9f03b510c_xpu_flex.diff`: XPU FLEX_ATTENTION ([vllm#69044](https://github.com/vllm-project/vllm/pull/69044)) and the recompile-limit fix below |
-| Monarch | songhappy/monarch `pbs-workdir` = main + [monarch#5414](https://github.com/meta-pytorch/monarch/pull/5414) | `f44d8a15d` |
-| PyTorch&nbsp;`_transport` | songhappy/pytorch `nixl-transport-xpu-stream-l0` = main + [#204313](https://github.com/pytorch/pytorch/pull/204313) (merged) + [#207192](https://github.com/pytorch/pytorch/pull/207192); only `torch/distributed/_transport`, loaded over torch 2.15.0 | `7941d70da6d` |
-| NIXL | ai-dynamo/nixl + `nixl_5c30b06c_cray_libfabric_2.3.1.diff` (one line: HPE Cray libfabric 2.3.1 reports 2.3 but has no `device.rocr`). `RDMA_NIXL_VARIANT=intel`: songhappy/nixl `cxi-write-no-remote-cq-data` `3b572a10` = Intel's Level Zero series + a cxi write fix, needed only for XPU memory | `5c30b06c` |
-
 How they move. **Weights:** each trainer rank stages a pinned CPU copy already laid out per generator rank (no
 collectives); each generator issues reads planned once at start-up straight into its prefetch buffers, then loads
 them into vLLM; the optimizer steps while generators read. **Rollouts:** the batcher keeps tensors of at least 1 KiB in
 registered CPU memory and sends only their descriptors; each trainer rank reads its microbatches one-sided on a
 background thread while the previous one trains.
 
-| Not&nbsp;upstream&nbsp;yet | Why |
+Every repo is upstream main plus open PRs, as one branch each; nothing else to apply:
+
+| Repo | Branch | Commit | On top of upstream |
+|---|---|---|---|
+| torchtitan | songhappy/torchtitan `rdma-aurora` | `871d155dd` | main `5b5553f47` + #6163 `86dfb4ff7` + backend `nixl_libfabric` and the PBS recipes (2 commits) |
+| vLLM | songhappy/vllm `xpu-flex-9f03b510c` | `802f4b1c1e` | torchtitan main's pin `9f03b510c` + [vllm#69044](https://github.com/vllm-project/vllm/pull/69044) + per-region `recompile_limit` |
+| Monarch | songhappy/monarch `pbs-workdir` | `f44d8a15d` | main + [monarch#5414](https://github.com/meta-pytorch/monarch/pull/5414) |
+| PyTorch | songhappy/pytorch `nixl-transport-xpu-stream-l0` | `7941d70da6d` | main + [#204313](https://github.com/pytorch/pytorch/pull/204313) (merged) + [#207192](https://github.com/pytorch/pytorch/pull/207192); only `torch/distributed/_transport` is used, copied over torch 2.15.0 |
+| NIXL | songhappy/nixl `cray-libfabric-2.3.1` | `9cfd9400` | ai-dynamo `5c30b06c` + one line: HPE Cray libfabric 2.3.1 reports 2.3 but has no `device.rocr` |
+
+Upstream NIXL registers host memory only, which is what GRPO uses. XPU memory needs Intel's Level Zero series:
+songhappy/nixl `cxi-write-no-remote-cq-data` `3b572a10` (same build commands). Both give the same GRPO result on 1 and 8 nodes.
+
+**1. Clone** (env A = this guide's `monarch_t215`, built first; `$TORCHTITAN_DIR` = this branch):
+
+```bash
+R=$HOME/git/rdma && mkdir -p $R && cd $R
+git clone -b rdma-aurora https://github.com/songhappy/torchtitan.git
+git clone -b xpu-flex-9f03b510c https://github.com/songhappy/vllm.git
+git clone -b pbs-workdir https://github.com/songhappy/monarch.git
+git clone -b cray-libfabric-2.3.1 https://github.com/songhappy/nixl.git
+git clone --filter=blob:none --sparse -b nixl-transport-xpu-stream-l0 https://github.com/songhappy/pytorch.git
+git -C pytorch sparse-checkout set torch/distributed/_transport
+mkdir -p torchtitan/assets/hf && ln -sfn /flare/Aurora_deployment/intel/models/Qwen3-0.6B torchtitan/assets/hf/
+```
+
+**2. Env B** `monarch_t215_rdma`, a clone of env A with torchtitan main's pins (~1 h):
+
+```bash
+source $TORCHTITAN_DIR/scripts/rl/xpu/env_torch215.sh
+eval "$($HOME/miniforge3/bin/conda shell.bash hook)"
+conda create -y --clone monarch_t215 -n monarch_t215_rdma && conda activate monarch_t215_rdma
+pip install "datasets==5.2.0" "expecttest==0.3.0" "math-verify==0.9.0" \
+    "torch_remat @ git+https://github.com/meta-pytorch/remat.git@6c05e8d8d6895a60dcc02674af0774b28155b5af"
+pip install --no-deps "attn-gym @ git+https://github.com/meta-pytorch/attention-gym.git@755691f3fe5da772a6e4023ea08bbb4db8173b49"
+pip uninstall -y vllm && (cd $R/vllm && VLLM_TARGET_DEVICE=xpu VLLM_REQUIRE_RUST_FRONTEND=1 \
+    pip install -e . --no-deps --no-build-isolation)
+conda deactivate && conda activate monarch_t215_rdma
+cd $R/monarch   # then the build command of step 5 below (from GCC=... to the pip install -e .)
+T=$(python -c "import torch, os; print(os.path.dirname(torch.__file__))")/distributed/_transport
+rm -rf $T && cp -r $R/pytorch/torch/distributed/_transport $T   # PyTorch main's _transport over torch 2.15.0
+```
+
+**3. NIXL** with only its LIBFABRIC plugin, built with gcc against Cray libfabric (~10 min). The PyPI wheel's
+LIBFABRIC plugin links CUDA.
+
+```bash
+LF=$(ls -d /opt/cray/libfabric/*/ | sort -V | tail -1); LF=${LF%/}
+$HOME/miniforge3/bin/conda create -y -n nixl_build -c conda-forge --override-channels \
+    python=3.12 meson ninja pkg-config "libabseil>=20240116" taskflow ucx gflags gtest pybind11
+B=$HOME/miniforge3/envs/nixl_build
+LA="-L$LF/lib64 -Wl,-rpath,$LF/lib64 -L$B/lib -Wl,-rpath,$B/lib"
+pip install "meson-python>=0.19" pybind11 patchelf pyyaml
+cd $R/nixl && PATH=$B/bin:$PATH CC=gcc CXX=g++ CPPFLAGS=-I$B/include \
+    PKG_CONFIG_PATH=$B/lib/pkgconfig:$B/share/pkgconfig:$LF/lib64/pkgconfig \
+    $CONDA_PREFIX/bin/python -m pip install --no-build-isolation --no-deps -Cbuild-dir=build \
+    -Csetup-args=-Denable_plugins=LIBFABRIC -Csetup-args=-Dlibfabric_path=$LF -Csetup-args=-Dwerror=false \
+    -Csetup-args=-Dbuild_examples=false -Csetup-args=-Dwith_trace=false -Csetup-args=-Ducx_path=$B \
+    "-Csetup-args=-Dcpp_link_args=$LA" "-Csetup-args=-Dc_link_args=$LA" .
+pip install --no-deps --no-build-isolation ./build/src/bindings/python/nixl-meta   # `nixl`, what PyTorch imports
+```
+
+Keep `nixl_build`: NIXL links its Abseil. gcc, not icpx (icpx `-Werror` trips on NIXL's struct/class mismatches).
+
+**4. Environment**, in every shell that submits (`qsub -V` carries it to the nodes):
+
+```bash
+R=$HOME/git/rdma
+source $TORCHTITAN_DIR/scripts/rl/xpu/env_torch215.sh
+eval "$($HOME/miniforge3/bin/conda shell.bash hook)" && conda activate monarch_t215_rdma
+LF=$(ls -d /opt/cray/libfabric/*/ | sort -V | tail -1); LF=${LF%/}
+export LD_LIBRARY_PATH=$LF/lib64:$LD_LIBRARY_PATH FI_PROVIDER_PATH=$LF/lib64/libfabric FI_PROVIDER=cxi
+export CCL_OFI_LIBRARY_PATH=$LF/lib64/libfabric.so.1 CCL_ATL_TRANSPORT=ofi CCL_ATL_OFI_PROVIDER=cxi GLOO_SOCKET_IFNAME=hsn0
+export FI_CXI_DEFAULT_CQ_SIZE=131072 FI_CXI_OVFLOW_BUF_SIZE=8388608 FI_CXI_CQ_FILL_PERCENT=20
+export CCL_ALLREDUCE_SCALEOUT=direct CCL_BCAST=double_tree CCL_SYCL_BROADCAST_SCALEOUT_THRESHOLD=0
+export SYCL_UR_USE_LEVEL_ZERO_V2=1 EnableImplicitScaling=0 NEOReadDebugKeys=1
+export PYTORCH_ALLOC_CONF=expandable_segments:False PYTORCH_CUDA_ALLOC_CONF=expandable_segments:False
+export HF_DATASETS_OFFLINE=1 HF_HUB_OFFLINE=1 WANDB_MODE=disabled
+export HYPERACTOR_HOST_SPAWN_READY_TIMEOUT=300s HYPERACTOR_MESH_PROC_SPAWN_MAX_IDLE=300s
+export ZE_AFFINITY_MASK=$(seq -s, 0 11) ZE_ENABLE_PCI_ID_DEVICE_ORDER=1
+unset CCL_OP_SYNC CCL_WORKER_AFFINITY HOSTNAME
+# PBS resets LD_LIBRARY_PATH and TMPDIR on the nodes: every node runs python through this wrapper.
+printf '#!/bin/bash\nexport LD_LIBRARY_PATH=%s TMPDIR=/tmp\nulimit -c 0\nexec %s "$@"\n' "$LD_LIBRARY_PATH" "$(command -v python)" \
+    > $R/python_exe.sh && chmod +x $R/python_exe.sh
+cd $R/torchtitan && export TORCHTITAN_PYTHON_EXE=$R/python_exe.sh PYTHONPATH=$PWD PBS_ACCOUNT=<project>
+```
+
+| Setting | Why |
 |---|---|
-| `_transport` overlay | multi-peer connect and XPU in the NIXL adapter are after torch 2.15.0 |
-| backend&nbsp;`nixl_lf` (`nixl_lf.py`) | torchtitan passes no backend options and plain `nixl` = NIXL's UCX plugin, which has no `cxi` |
-| NIXL&nbsp;build | from source: the PyPI LIBFABRIC plugin links CUDA. The one Cray libfabric line is not upstream; Intel's series (XPU memory) is not upstream |
-| vLLM&nbsp;patch | #69044 open; the recompile-limit fix is not sent yet |
+| `EnableImplicitScaling=0 NEOReadDebugKeys=1` | cxi rejects Level Zero memory registration otherwise |
+| `TMPDIR=/tmp` | PBS's `TMPDIR` makes Monarch's unix socket paths too long ([monarch#5415](https://github.com/meta-pytorch/monarch/issues/5415)) |
+| `expandable_segments:False` | expandable segments invalidate the USM pointers oneCCL registers |
+| `CCL_SYCL_BROADCAST_SCALEOUT_THRESHOLD=0` | oneCCL's SYCL scale-out broadcast sends nothing from tiles 1+ |
+
+**5. Run** (`--dry-run` prints the layout without submitting):
+
+```bash
+python -m torchtitan.rl.actors.monarch.launcher.submit --module torchtitan_recipes.rl.alphabet_sort \
+    --config rl_grpo_qwen3_0_6b_flex_pbs_rdma_1n   # or _8n
+```
+
+| Recipe | Layout | Expect |
+|---|---|---|
+| `rl_grpo_qwen3_0_6b_flex_pbs_rdma_1n` | 1 node: trainer FSDP 6 + 6 generators | 10/10 steps; `tokens_per_second_full_step` ~2500 (mean of steps 2-10) |
+| `rl_grpo_qwen3_0_6b_flex_pbs_rdma_8n` | 4 trainer nodes (HSDP 4 x 12) + 4 generator nodes (48 generators) | 10/10 steps; ~2000 |
+
+Logs: `outputs/rl/pbs/<job>.OU`. Per-step throughput swings 500-6000 (generation-bound). Delete the job once step 10
+is logged (teardown can hang; `generator is closed` after step 10 is teardown, not a failure).
 
 | Symptom | Fix |
 |---|---|
-| every generator: `FailOnRecompileLimitHit`, "recompile_limit (8)" in `flex_attention` | torch 2.15 keeps dynamo config per thread, so vLLM's import-time `recompile_limit = 16` misses torchtitan's engine thread; the vLLM patch sets it per compiled region |
-| `ModuleNotFoundError: attn_gym.linear.gdn...` | env B needs attn-gym `755691f3` (`setup.sh env` installs it) |
-| "transport is already connected" | stock torch 2.15.0 `_transport`; the overlay must come first on `PYTHONPATH` (`env.sh`) |
-| `TypeError: ... enable_prog_thread` in the rollout tests | #6163 passes an argument PyTorch main removed; `rdma_check.pbs` loads `nixl_is_libfabric.py`, which drops it |
+| every generator: `FailOnRecompileLimitHit`, "recompile_limit (8)" in `flex_attention` | the vLLM branch; torch 2.15 keeps dynamo config per thread, so vLLM's import-time `recompile_limit = 16` misses torchtitan's engine thread |
+| job log: `libsycl.so.9: undefined symbol: urGraphGetIdExp` | the nodes lost `LD_LIBRARY_PATH`; "path must fit within SUN_LEN": they lost `TMPDIR`. Set `TORCHTITAN_PYTHON_EXE` (step 4) |
+| `ModuleNotFoundError: attn_gym.linear.gdn...` | attn-gym `755691f3` (step 2) |
+| "transport is already connected" | stock torch 2.15.0 `_transport`: redo the copy in step 2 |
+| `NIXL plugin 'UCX' is unavailable` | a recipe with backend `nixl`; use `nixl_libfabric` |
 | `bit_wise/logprob_diff/max` ~3x this branch's (2.8-3.3 vs 1.0) | open; loss and reward normal |
 
 ## Quick start
