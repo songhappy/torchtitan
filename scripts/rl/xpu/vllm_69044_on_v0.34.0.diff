@@ -1,0 +1,14 @@
+diff --git a/vllm/platforms/xpu.py b/vllm/platforms/xpu.py
+index 1d485a4fd1..d482dab8fb 100644
+--- a/vllm/platforms/xpu.py
++++ b/vllm/platforms/xpu.py
+@@ -191,6 +191,9 @@ class XPUPlatform(Platform):
+         if selected_backend == AttentionBackendEnum.TRITON_ATTN:
+             logger.info_once("Using Triton backend.")
+             return AttentionBackendEnum.TRITON_ATTN.get_path()
++        elif selected_backend == AttentionBackendEnum.FLEX_ATTENTION:
++            logger.info_once("Using FlexAttention backend.")
++            return AttentionBackendEnum.FLEX_ATTENTION.get_path()
+         elif attn_selector_config.use_batch_invariant:
+             # Flash Attention on XPU has not been validated for batch
+             # invariance. Honor an explicit Flash Attention request;
