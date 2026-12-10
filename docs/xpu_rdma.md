@@ -295,7 +295,7 @@ any build step that failed or needed a change; `pip list` of the env.
 | "path must fit within SUN_LEN" | the nodes lost `TMPDIR`: set `TORCHTITAN_PYTHON_EXE` |
 | "transport is already connected" | stock torch 2.15.0 `_transport`: redo step 6 |
 | vLLM "not enough free memory" at startup | usually a stale memory report; resubmit |
-| `bit_wise/logprob_diff/max` 0.5-7.2 (1 node, 12-10) | open; loss and reward normal |
+| `bit_wise/logprob_diff/max` 0.3-8.5 (1 node, 12-10) | open; loss and reward normal |
 
 ## XPU memory to XPU memory (not upstream)
 
